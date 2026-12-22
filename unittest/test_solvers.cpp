@@ -469,7 +469,7 @@ class SolverFDDPArrivalStateProbe : public crocoddyl::SolverFDDP {
     steplength_ = 1.;
   }
 
-#ifdef CROCODDYL_WITH_ODYN
+#ifdef CROCODDYL_WITH_DENSE_ODYN
   void run_astate_qp_semidefinite_initial_value_case() {
     BOOST_REQUIRE_EQUAL(n_phases_, 1);
     BOOST_REQUIRE_EQUAL(ps_.size(), 1);
@@ -842,7 +842,7 @@ void test_fddp_parametrized_arrival_state_no_malloc() {
   BOOST_CHECK(solver.get_ps()[0].isApprox(p, 1e-12));
 }
 
-#ifdef CROCODDYL_WITH_ODYN
+#ifdef CROCODDYL_WITH_DENSE_ODYN
 void test_fddp_astate_qp_skips_initial_state_marginalization() {
   typedef crocoddyl::ActionModelLQR ActionModelLQR;
   typedef crocoddyl::LQRParams LQRParams;
@@ -1214,7 +1214,7 @@ void register_fddp_arrival_state_unit_tests() {
   ts->add(BOOST_TEST_CASE(
       &test_fddp_check_acceptance_preserves_legacy_no_improvement));
   ts->add(BOOST_TEST_CASE(&test_fddp_parametrized_arrival_state_no_malloc));
-#ifdef CROCODDYL_WITH_ODYN
+#ifdef CROCODDYL_WITH_DENSE_ODYN
   ts->add(BOOST_TEST_CASE(
       &test_fddp_astate_qp_skips_initial_state_marginalization));
 #endif

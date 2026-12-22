@@ -7,6 +7,8 @@
 // All rights reserved.
 ///////////////////////////////////////////////////////////////////////////////
 
+#include "crocoddyl/core/states/rate-augmented.hpp"
+
 namespace crocoddyl {
 
 template <typename Scalar>
@@ -35,6 +37,9 @@ IntegratedActionModelRKTpl<Scalar>::IntegratedActionModelRKTpl(
     std::shared_ptr<IntegratorTime> integrator_time, const RKType rktype)
     : Base(dynamics, costs, constraints, control, integrator_time),
       rk_type_(rktype) {
+  if (dynamic_cast<StateRateAugmented*>(state_.get())) {
+    throw_pretty("Rate-augmented states require IntegratedActionModelEuler");
+  }
   set_rk_type(rktype);
 }
 

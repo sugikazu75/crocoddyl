@@ -29,7 +29,12 @@ struct DynamicsModelConstrainedForwardVisitor
 
   template <class PyClass>
   void visit(PyClass& cl) const {
-    cl.def(bp::init<std::shared_ptr<State>, std::shared_ptr<Actuation>,
+    cl.def(bp::init<std::shared_ptr<StateMultibodyWithThrustsTpl<Scalar>>,
+                    std::shared_ptr<Actuation>, std::shared_ptr<Constraints>,
+                    bp::optional<std::size_t>>(
+               bp::args("self", "state", "actuation", "constraints", "np"),
+               "Forward dynamics with thrust states and rate controls."))
+        .def(bp::init<std::shared_ptr<State>, std::shared_ptr<Actuation>,
                     std::shared_ptr<Constraints>,
                     bp::optional<std::size_t, DynamicsType> >(
                bp::args("self", "state", "actuation", "constraints", "np",

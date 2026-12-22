@@ -15,7 +15,9 @@
 #include "crocoddyl/multibody/contacts/contact-rolling.hpp"
 #include "crocoddyl/multibody/contacts/multiple-contacts.hpp"
 #include "crocoddyl/multibody/data/contacts.hpp"
+#include "crocoddyl/multibody/data/implicit-constraints.hpp"
 #include "crocoddyl/multibody/fwd.hpp"
+#include "crocoddyl/multibody/implicit-constraints/rolling.hpp"
 #include "crocoddyl/multibody/line-wrench-cone.hpp"
 #include "crocoddyl/multibody/states/multibody.hpp"
 
@@ -225,6 +227,19 @@ struct ResidualDataContactLineWrenchConeTpl
   ResidualDataContactLineWrenchConeTpl(Model<Scalar>* const model,
                                        DataCollectorAbstract* const data)
       : Base(model, data), lambda(Vector5s::Zero()) {
+    if (auto* stack =
+            dynamic_cast<DataCollectorImplicitConstraintTpl<Scalar>*>(shared)) {
+      using RollingData =
+          typename ImplicitConstraintModelRollingTpl<Scalar>::Data;
+      for (const auto& entry : stack->constraints->constraints) {
+        if (entry.second->frame == model->get_id() &&
+            dynamic_cast<RollingData*>(entry.second.get())) {
+          contact = entry.second;
+          return;
+        }
+      }
+      throw_pretty("No rolling constraint for the requested frame");
+    }
     // Check that proper shared data has been passed
     DataCollectorContactTpl<Scalar>* d =
         dynamic_cast<DataCollectorContactTpl<Scalar>*>(shared);

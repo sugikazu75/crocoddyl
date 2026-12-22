@@ -13,7 +13,9 @@
 #include "crocoddyl/core/constraints/constraint-manager.hpp"
 #include "crocoddyl/core/solver-base.hpp"
 #include "crocoddyl/core/utils/deprecate.hpp"
-#ifdef CROCODDYL_WITH_ODYN
+// ODYN 0.7 also ships a sparse-only API without the dense parameter QP.
+#if defined(CROCODDYL_WITH_ODYN) && __has_include(<odyn/status.hpp>)
+#define CROCODDYL_WITH_DENSE_ODYN
 #include <odyn/data.hpp>
 #include <odyn/model.hpp>
 #include <odyn/params.hpp>
@@ -928,9 +930,8 @@ class SolverFDDPTpl : public SolverAbstractTpl<_Scalar> {
   MatrixXs Vxx_tmp_;  //!< Temporary variable for ensuring symmetry of Vxx
   std::vector<MatrixXs>
       Vxx_;  //!< Hessian of the Value function \f$\mathbf{V_{xx}}\f$
-  std::vector<VectorXs>
-      Vxx_f_;  //!< Hessian of the Value function times the gap
-               //!< \f$\mathbf{V_{xx} \bar{f}}\f$
+  std::vector<VectorXs> Vxx_f_;  //!< Hessian of the Value function times the
+                                 //!< gap \f$\mathbf{V_{xx} \bar{f}}\f$
   std::vector<VectorXs>
       Vx_;  //!< Gradient of the Value function \f$\mathbf{V_x}\f$
   std::vector<VectorXs>
@@ -1043,7 +1044,7 @@ class SolverFDDPTpl : public SolverAbstractTpl<_Scalar> {
   std::vector<VectorXs> qp_c_;   //!< QP linear terms, per phase
   std::vector<VectorXs> qp_x0_;  //!< Zero state used by parameter constraints
   std::vector<VectorXs> qp_u0_;  //!< Zero control used by parameter constraints
-#ifdef CROCODDYL_WITH_ODYN
+#ifdef CROCODDYL_WITH_DENSE_ODYN
   std::vector<std::shared_ptr<odyn::DenseModelTpl<Scalar>>>
       qp_models_;  //!< Preallocated ODYN QP models, per phase
   std::vector<std::shared_ptr<odyn::DenseDataTpl<Scalar>>>

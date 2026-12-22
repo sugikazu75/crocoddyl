@@ -13,6 +13,7 @@
 #include "crocoddyl/core/residuals/control.hpp"
 #include "crocoddyl/core/residuals/joint-acceleration.hpp"
 #include "crocoddyl/core/residuals/joint-effort.hpp"
+#include "crocoddyl/core/residuals/parameters.hpp"
 #include "crocoddyl/core/residuals/select.hpp"
 #include "crocoddyl/core/states/euclidean.hpp"
 #include "crocoddyl/multibody/data/multibody.hpp"
@@ -520,6 +521,30 @@ void test_reference() {
 #endif
 }
 
+void test_select_parameter_rows() {
+  const auto state = std::make_shared<crocoddyl::StateVector>(4);
+  const auto params = std::make_shared<crocoddyl::ParamsDataAbstract>(0, 3);
+  params->p << 1., 2., 3.;
+  crocoddyl::DataCollectorParams shared(params);
+  const auto residual = std::make_shared<crocoddyl::ResidualModelParameters>(
+      state, Eigen::Vector3d::Zero(), 1);
+  crocoddyl::ResidualModelSelect select(residual, {2, 0, 2});
+  BOOST_REQUIRE_EQUAL(select.get_np(), 3);
+  auto d = select.createData(&shared);
+  Eigen::Matrix3d expected;
+  expected << 0., 0., 1., 1., 0., 0., 0., 0., 1.;
+  const Eigen::VectorXd x = state->zero();
+  const Eigen::VectorXd u = Eigen::VectorXd::Zero(1);
+  select.calc(d, x, u);
+  select.calcDiff(d, x, u);
+  BOOST_CHECK(d->r.isApprox(expected * params->p));
+  BOOST_CHECK(d->Rp.isApprox(expected));
+  d->Rp.setZero();
+  select.calc(d, x);
+  select.calcDiff(d, x);
+  BOOST_CHECK(d->Rp.isApprox(expected));
+}
+
 void test_select() {
   // The factory builds a ResidualModelSelect, so the numdiff, dimension and
   // casting checks above already cover it. What they cannot cover is *which*
@@ -676,6 +701,7 @@ void register_residual_select_unit_tests() {
   std::cout << "Running " << test_name.str() << std::endl;
   test_suite* ts = BOOST_TEST_SUITE(test_name.str());
   ts->add(BOOST_TEST_CASE(boost::bind(&test_select)));
+  ts->add(BOOST_TEST_CASE(&test_select_parameter_rows));
   framework::master_test_suite().add(ts);
 }
 

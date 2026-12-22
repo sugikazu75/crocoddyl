@@ -8,14 +8,25 @@ import crocoddyl
 EPS = 1e-6
 
 
-def build_model(cost=None, constraint=None):
+def build_model(cost=None, constraint=None, damping=1e-9, articulated=False):
     model = pinocchio.buildSampleModelHumanoidRandom()
+    thrusters = []
+    offsets = ([0.15, 0, 0], [0, 0.15, 0], [-0.15, 0, 0], [0, -0.15, 0])
+    for i, offset in enumerate(offsets):
+        placement = pinocchio.SE3(np.eye(3), np.array(offset))
+        frame = 1
+        if articulated:
+            # Two rotors per moving link exercise both Jacobian transforms
+            # and the accumulation of external forces on a common joint.
+            joint = model.getJointId("rarm6_joint" if i < 2 else "larm6_joint")
+            frame = model.addFrame(
+                pinocchio.Frame(
+                    f"rotor{i}", joint, placement, pinocchio.FrameType.OP_FRAME
+                )
+            )
+        thrusters.append(crocoddyl.DistributedThruster(frame, placement, 0.02))
     robot = crocoddyl.StateMultibody(model)
     state = crocoddyl.StateMultibodyWithThrusts(robot, 4)
-    thrusters = [
-        crocoddyl.DistributedThruster(1, pinocchio.SE3(np.eye(3), np.array(p)), 0.02)
-        for p in ([0.15, 0, 0], [0, 0.15, 0], [-0.15, 0, 0], [0, -0.15, 0])
-    ]
     actuation = crocoddyl.ActuationModelFloatingBaseThrusterRates(state, thrusters)
     frame_id = model.getFrameId("rleg6_joint")
     contacts = crocoddyl.ContactModelMultiple(robot, actuation.nu)
@@ -37,7 +48,7 @@ def build_model(cost=None, constraint=None):
     if constraint is not None:
         constraints.addConstraint("res", constraint(robot, frame_id, actuation.nu))
     dam = crocoddyl.DifferentialActionModelContactFwdDynamicsWithThrusts(
-        state, actuation, contacts, costs, constraints, 1e-9, True
+        state, actuation, contacts, costs, constraints, damping, True
     )
     return state, dam
 
@@ -231,6 +242,170 @@ class EquilibriumThrustTest(unittest.TestCase):
         self.assertFalse(np.allclose(default, loaded), "Bound had no effect.")
         self.assertAlmostEqual(
             static_normal_force(state, dam, q, loaded), bound, places=6
+        )
+
+
+class ThrustDynamicsTest(unittest.TestCase):
+    def setUp(self):
+        self.state, self.legacy = build_model(damping=0.0, articulated=True)
+        self.robot = self.state.state
+        self.frame = self.robot.pinocchio.getFrameId("rleg6_joint")
+        self.nu = self.legacy.nu
+        self.dt = 0.007
+        self.x = self.state.rand()
+        self.u = np.random.default_rng(42).normal(size=self.nu)
+
+    def action(self, rolling=None, timeopt=False):
+        stack = crocoddyl.ImplicitConstraintModelMultiple(self.robot, self.nu)
+        costs = crocoddyl.CostModelSum(self.state, self.nu)
+        constraints = crocoddyl.ConstraintModelManager(self.state, self.nu)
+        if rolling is None:
+            contact = crocoddyl.ContactModel(
+                self.robot,
+                self.frame,
+                pinocchio.SE3.Identity(),
+                pinocchio.LOCAL,
+                self.nu,
+                np.zeros(2),
+                [True] * 6,
+            )
+            residual = crocoddyl.ResidualModelContactForce(
+                self.robot, self.frame, pinocchio.Force.Zero(), 6, self.nu
+            )
+        else:
+            sole = crocoddyl.ContactModelRolling(
+                self.robot, self.frame, 0.05, pinocchio.SE3.Identity(), self.nu
+            )
+            sole.lateral_free = rolling
+            contact = crocoddyl.ImplicitConstraintModelRolling(sole)
+            residual = crocoddyl.ResidualModelContactLineWrenchCone(
+                self.robot, self.frame, crocoddyl.LineWrenchCone(0.7, 0.2), self.nu
+            )
+        stack.addConstraint("foot", contact)
+        constraints.addConstraint(
+            "wrench", crocoddyl.ConstraintModelResidual(self.robot, residual)
+        )
+        costs.addCost("wrench", crocoddyl.CostModelResidual(self.robot, residual), 1e-3)
+        for name, state in [("robot", self.robot), ("augmented", self.state)]:
+            residual = crocoddyl.ResidualModelState(state, state.zero(), self.nu)
+            costs.addCost(name, crocoddyl.CostModelResidual(state, residual), 0.1)
+        dynamics = crocoddyl.DynamicsModelConstrainedForward(
+            self.state, self.legacy.actuation, stack, int(timeopt)
+        )
+        time = crocoddyl.IntegratorTime(self.dt, timeopt)
+        action = crocoddyl.IntegratedActionModelEuler(
+            dynamics, costs, constraints, None, time
+        )
+        data = action.createData()
+        if timeopt:
+            params = crocoddyl.ParameterManager(self.state)
+            params.addParam("time", crocoddyl.IntegratorTimeoptParams(self.state, time))
+            action.set_params(data, params)
+            action.update_p(data, np.array([np.log(self.dt)]))
+        return action, data
+
+    def test_matches_differential_action(self):
+        action, data = self.action()
+        old = crocoddyl.IntegratedActionModelEulerWithThrusts(self.legacy, self.dt)
+        ref = old.createData()
+        for model, d in [(action, data), (old, ref)]:
+            model.calc(d, self.x, self.u)
+            model.calcDiff(d, self.x, self.u)
+        for attr in ["xnext", "Fx", "Fu"]:
+            np.testing.assert_allclose(
+                getattr(data, attr), getattr(ref, attr), rtol=1e-7, atol=1e-8
+            )
+        np.testing.assert_allclose(data.xnext[-4:], self.x[-4:] + self.dt * self.u[:4])
+        action.calc(data, self.x)
+        action.calcDiff(data, self.x)
+        np.testing.assert_allclose(data.xnext, self.x)
+
+    def test_force_and_state_derivatives(self):
+        for released in [None, False, True]:
+            with self.subTest(lateral_free=released):
+                action, data = self.action(released)
+                action.calc(data, self.x, self.u)
+                action.calcDiff(data, self.x, self.u)
+                y = data.xnext.copy()
+                jac = np.block(
+                    [
+                        [data.Fx, data.Fu],
+                        [data.Hx, data.Hu],
+                        [data.Lx[None, :], data.Lu[None, :]],
+                    ]
+                )
+                self.assertGreater(np.linalg.norm(data.Hx[:, -4:]), 1e-8)
+
+                def evaluate(delta):
+                    x = self.state.integrate(self.x, delta[: self.state.ndx])
+                    action.calc(data, x, self.u + delta[self.state.ndx :])
+                    return np.r_[self.state.diff(y, data.xnext), data.h, data.cost]
+
+                for i, delta in enumerate(np.eye(jac.shape[1]) * EPS):
+                    diff = (evaluate(delta) - evaluate(-delta)) / (2 * EPS)
+                    np.testing.assert_allclose(
+                        jac[:, i], diff, rtol=2e-4, atol=2e-5, err_msg=f"column {i}"
+                    )
+
+    @unittest.skipUnless(hasattr(crocoddyl, "SolverHpipmSQP"), "HPIPM disabled")
+    def test_hpipm_thrust_rate_limits(self):
+        thrusters = list(self.legacy.actuation.thrusters)
+        limit = 8.0
+        for rotor in thrusters:
+            rotor.delta_thrust_max = limit
+        actuator = crocoddyl.ActuationModelFloatingBaseThrusterRates(
+            self.state, thrusters
+        )
+        stack = crocoddyl.ImplicitConstraintModelMultiple(self.robot, self.nu)
+        dynamics = crocoddyl.DynamicsModelConstrainedForward(
+            self.state, actuator, stack
+        )
+        costs = crocoddyl.CostModelSum(self.state, self.nu)
+        for name, residual, weight in [
+            (
+                "x",
+                crocoddyl.ResidualModelState(self.state, self.state.zero(), self.nu),
+                1.0,
+            ),
+            ("u", crocoddyl.ResidualModelControl(self.state, self.nu), 0.01),
+        ]:
+            costs.addCost(
+                name, crocoddyl.CostModelResidual(self.state, residual), weight
+            )
+        action = crocoddyl.IntegratedActionModelEuler(
+            dynamics, costs, None, None, crocoddyl.IntegratorTime(self.dt, False)
+        )
+        x0 = self.state.zero()
+        x0[-4:] = 5.0
+        problem = crocoddyl.ShootingProblem(x0, [action] * 3, action)
+        problem.nthreads = 1
+        solver = crocoddyl.SolverHpipmSQP(problem)
+        us = [np.zeros(self.nu) for _ in range(3)]
+        xs = problem.rollout(us)
+        initial = problem.calc(xs, us)
+        self.assertTrue(solver.solve(xs, us, 10, True))
+        self.assertLess(solver.cost, initial)
+        rates = np.asarray(solver.us)[:, :4]
+        self.assertAlmostEqual(np.max(np.abs(rates)), limit, places=5)
+        np.testing.assert_allclose(
+            np.diff(np.asarray(solver.xs)[:, -4:], axis=0), self.dt * rates, atol=1e-8
+        )
+
+    def test_log_time_derivative(self):
+        model, data = self.action(timeopt=True)
+        model.calc(data, self.x, self.u)
+        model.calcDiff(data, self.x, self.u)
+        y = data.xnext.copy()
+        fp = data.Fp.copy().reshape(-1)
+        np.testing.assert_allclose(fp[-4:], self.dt * self.u[:4])
+
+        def evaluate(dp):
+            model.update_p(data, np.array([np.log(self.dt) + dp]))
+            model.calc(data, self.x, self.u)
+            return self.state.diff(y, data.xnext)
+
+        np.testing.assert_allclose(
+            fp, (evaluate(EPS) - evaluate(-EPS)) / (2 * EPS), atol=1e-7
         )
 
 

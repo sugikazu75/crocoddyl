@@ -15,7 +15,7 @@ ResidualModelSelectTpl<Scalar>::ResidualModelSelectTpl(
     std::shared_ptr<Base> residual, const std::vector<std::size_t>& rows)
     : Base(residual->get_state(), rows.size(), residual->get_nu(),
            residual->get_q_dependent(), residual->get_v_dependent(),
-           residual->get_u_dependent()),
+           residual->get_u_dependent(), residual->get_np()),
       residual_(residual),
       rows_(rows) {
   if (rows_.size() == 0) {
@@ -60,7 +60,9 @@ void ResidualModelSelectTpl<Scalar>::calcDiff(
     const Eigen::Ref<const VectorXs>& x, const Eigen::Ref<const VectorXs>& u) {
   Data* d = static_cast<Data*>(data.get());
   residual_->calcDiff(d->residual, x, u);
+  data->Rx.resize(rows_.size(), d->residual->Rx.cols());
   for (std::size_t i = 0; i < rows_.size(); ++i) {
+    data->Rp.row(i) = d->residual->Rp.row(rows_[i]);
     data->Rx.row(i) = d->residual->Rx.row(rows_[i]);
     data->Ru.row(i) = d->residual->Ru.row(rows_[i]);
   }
@@ -72,7 +74,9 @@ void ResidualModelSelectTpl<Scalar>::calcDiff(
     const Eigen::Ref<const VectorXs>& x) {
   Data* d = static_cast<Data*>(data.get());
   residual_->calcDiff(d->residual, x);
+  data->Rx.resize(rows_.size(), d->residual->Rx.cols());
   for (std::size_t i = 0; i < rows_.size(); ++i) {
+    data->Rp.row(i) = d->residual->Rp.row(rows_[i]);
     data->Rx.row(i) = d->residual->Rx.row(rows_[i]);
   }
 }

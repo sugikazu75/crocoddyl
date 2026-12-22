@@ -8,6 +8,8 @@
 // All rights reserved.
 ///////////////////////////////////////////////////////////////////////////////
 
+#include "crocoddyl/core/states/rate-augmented.hpp"
+
 namespace crocoddyl {
 
 template <typename Scalar>
@@ -30,7 +32,15 @@ IntegratedActionModelEulerTpl<Scalar>::IntegratedActionModelEulerTpl(
     std::shared_ptr<ConstraintModelManager> constraints,
     std::shared_ptr<ControlParametrizationModelAbstract> control,
     std::shared_ptr<IntegratorTime> integrator_time)
-    : Base(dynamics, costs, constraints, control, integrator_time) {}
+    : Base(dynamics, costs, constraints, control, integrator_time) {
+  const std::size_t nv = state_->get_nv();
+  if (state_->get_ndx() != 2 * nv &&
+      (!dynamic_cast<StateRateAugmented*>(state_.get()) ||
+       state_->get_ndx() < 2 * nv ||
+       state_->get_ndx() - 2 * nv > control_->get_nw())) {
+    throw_pretty("Euler requires a second-order or rate-augmented state");
+  }
+}
 
 template <typename Scalar>
 void IntegratedActionModelEulerTpl<Scalar>::calc(
@@ -55,7 +65,7 @@ void IntegratedActionModelEulerTpl<Scalar>::calc(
     static_cast<ActionDataAbstractTpl<Scalar>*>(d)->resize(this, true);
   }
   const Eigen::VectorBlock<const Eigen::Ref<const VectorXs>, Eigen::Dynamic> v =
-      x.tail(nv);
+      x.segment(state_->get_nq(), nv);
 
   control_->calc(d->control, Scalar(0.), u);
   if (dynamics_ != nullptr) {
@@ -69,7 +79,11 @@ void IntegratedActionModelEulerTpl<Scalar>::calc(
     dynamics_->calc(d->dynamics, x, d->control->w);
     const VectorXs& a = d->dynamics->vdot;
     d->dx.head(nv).noalias() = v * time_step_ + a * time_step2_;
-    d->dx.tail(nv).noalias() = a * time_step_;
+    d->dx.segment(nv, nv).noalias() = a * time_step_;
+    const std::size_t nz = state_->get_ndx() - 2 * nv;
+    if (nz) {
+      d->dx.tail(nz) = time_step_ * d->control->w.head(nz);
+    }
     state_->integrate(x, d->dx, d->xnext);
 
     costs_->calc(d->costs, x, d->control->w);
@@ -204,10 +218,16 @@ void IntegratedActionModelEulerTpl<Scalar>::calcDiff(
     dynamics_->calcDiff(d->dynamics, x, d->control->w);
     control_->multiplyByJacobian(d->control, d->dynamics->Fu, d->da_du);
     d->Fx.topRows(nv).noalias() = d->dynamics->Fx * time_step2_;
-    d->Fx.bottomRows(nv).noalias() = d->dynamics->Fx * time_step_;
-    d->Fx.topRightCorner(nv, nv).diagonal().array() += Scalar(time_step_);
+    d->Fx.middleRows(nv, nv).noalias() = d->dynamics->Fx * time_step_;
+    d->Fx.block(0, nv, nv, nv).diagonal().array() += Scalar(time_step_);
     d->Fu.topRows(nv).noalias() = time_step2_ * d->da_du;
-    d->Fu.bottomRows(nv).noalias() = time_step_ * d->da_du;
+    d->Fu.middleRows(nv, nv).noalias() = time_step_ * d->da_du;
+    const std::size_t nz = state_->get_ndx() - 2 * nv;
+    if (nz) {
+      control_->calcDiff(d->control, Scalar(0.), u);
+      d->Fx.bottomRows(nz).setZero();
+      d->Fu.bottomRows(nz) = time_step_ * d->control->dw_du.topRows(nz);
+    }
     state_->JintegrateTransport(x, d->dx, d->Fx, second);
     state_->Jintegrate(x, d->dx, d->Fx, d->Fx, first, addto);
     state_->JintegrateTransport(x, d->dx, d->Fu, second);
@@ -216,7 +236,7 @@ void IntegratedActionModelEulerTpl<Scalar>::calcDiff(
       if (np_dynamics != 0) {
         d->Fp.topRows(nv).middleCols(np_action, np_dynamics).noalias() =
             d->dynamics->Fp.middleCols(np_action, np_dynamics) * time_step2_;
-        d->Fp.bottomRows(nv).middleCols(np_action, np_dynamics).noalias() =
+        d->Fp.middleRows(nv, nv).middleCols(np_action, np_dynamics).noalias() =
             d->dynamics->Fp.middleCols(np_action, np_dynamics) * time_step_;
       }
       state_->JintegrateTransport(x, d->dx, d->Fp, second);

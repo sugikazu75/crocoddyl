@@ -7,6 +7,8 @@
 // All rights reserved.
 ///////////////////////////////////////////////////////////////////////////////
 
+#include "crocoddyl/core/states/rate-augmented.hpp"
+
 namespace crocoddyl {
 
 template <typename Scalar>
@@ -26,6 +28,14 @@ template <typename Scalar>
 void CostModelSumTpl<Scalar>::addCost(const std::string& name,
                                       std::shared_ptr<CostModelAbstract> cost,
                                       const Scalar weight, const bool active) {
+  // Robot-only terms can coexist with terms on the augmented state.
+  const auto& child = cost->get_state();
+  if (child->get_nx() != state_->get_nx() &&
+      (!dynamic_cast<StateRateAugmented*>(state_.get()) ||
+       child->get_nx() != state_->get_nq() + state_->get_nv() ||
+       child->get_ndx() != 2 * state_->get_nv())) {
+    throw_pretty(name << " has an incompatible state");
+  }
   if (cost->get_nu() != nu_) {
     throw_pretty(
         name
@@ -151,7 +161,7 @@ void CostModelSumTpl<Scalar>::calc(const std::shared_ptr<CostDataSum>& data,
                     "it doesn't match the cost name between model and data ("
                         << it_m->first << " != " << it_d->first << ")");
 
-      m_i->cost->calc(d_i, x, u);
+      m_i->cost->calc(d_i, x.head(m_i->cost->get_state()->get_nx()), u);
       data->cost += m_i->weight * d_i->cost;
     }
   }
@@ -183,7 +193,7 @@ void CostModelSumTpl<Scalar>::calc(const std::shared_ptr<CostDataSum>& data,
                     "it doesn't match the cost name between model and data ("
                         << it_m->first << " != " << it_d->first << ")");
 
-      m_i->cost->calc(d_i, x);
+      m_i->cost->calc(d_i, x.head(m_i->cost->get_state()->get_nx()));
       data->cost += m_i->weight * d_i->cost;
     }
   }
@@ -231,16 +241,22 @@ void CostModelSumTpl<Scalar>::calcDiff(const std::shared_ptr<CostDataSum>& data,
                     "it doesn't match the cost name between model and data ("
                         << it_m->first << " != " << it_d->first << ")");
 
-      m_i->cost->calcDiff(d_i, x, u);
-      data->Lx += m_i->weight * d_i->Lx;
+      m_i->cost->calcDiff(d_i, x.head(m_i->cost->get_state()->get_nx()), u);
+      // Contact derivatives can include the stored thrusts even when
+      // the residual itself only needs robot coordinates.
+      const Eigen::Index n = d_i->Lx.size();
+      if (n > data->Lx.size()) {
+        throw_pretty("Cost derivative exceeds the state dimension");
+      }
+      data->Lx.head(n) += m_i->weight * d_i->Lx;
       data->Lu += m_i->weight * d_i->Lu;
-      data->Lxx += m_i->weight * d_i->Lxx;
-      data->Lxu += m_i->weight * d_i->Lxu;
+      data->Lxx.topLeftCorner(n, n) += m_i->weight * d_i->Lxx;
+      data->Lxu.topRows(n) += m_i->weight * d_i->Lxu;
       data->Luu += m_i->weight * d_i->Luu;
       if (m_i->cost->get_np() != 0) {
         data->Lp += m_i->weight * d_i->Lp;
         data->Lpp += m_i->weight * d_i->Lpp;
-        data->Lpx += m_i->weight * d_i->Lpx;
+        data->Lpx.leftCols(d_i->Lpx.cols()) += m_i->weight * d_i->Lpx;
         data->Lpu += m_i->weight * d_i->Lpu;
       }
     }
@@ -279,13 +295,19 @@ void CostModelSumTpl<Scalar>::calcDiff(const std::shared_ptr<CostDataSum>& data,
                     "it doesn't match the cost name between model and data ("
                         << it_m->first << " != " << it_d->first << ")");
 
-      m_i->cost->calcDiff(d_i, x);
-      data->Lx += m_i->weight * d_i->Lx;
-      data->Lxx += m_i->weight * d_i->Lxx;
+      m_i->cost->calcDiff(d_i, x.head(m_i->cost->get_state()->get_nx()));
+      // Contact derivatives can include the stored thrusts even when
+      // the residual itself only needs robot coordinates.
+      const Eigen::Index n = d_i->Lx.size();
+      if (n > data->Lx.size()) {
+        throw_pretty("Cost derivative exceeds the state dimension");
+      }
+      data->Lx.head(n) += m_i->weight * d_i->Lx;
+      data->Lxx.topLeftCorner(n, n) += m_i->weight * d_i->Lxx;
       if (m_i->cost->get_np() != 0) {
         data->Lp += m_i->weight * d_i->Lp;
         data->Lpp += m_i->weight * d_i->Lpp;
-        data->Lpx += m_i->weight * d_i->Lpx;
+        data->Lpx.leftCols(d_i->Lpx.cols()) += m_i->weight * d_i->Lpx;
       }
     }
   }

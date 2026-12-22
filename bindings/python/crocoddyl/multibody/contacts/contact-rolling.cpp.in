@@ -9,6 +9,7 @@
 // Auto-generated file for @SCALAR_TYPE@
 #include "crocoddyl/multibody/contacts/contact-rolling.hpp"
 
+#include "crocoddyl/multibody/implicit-constraints/rolling.hpp"
 #include "python/crocoddyl/multibody/multibody.hpp"
 
 namespace crocoddyl {
@@ -189,6 +190,13 @@ struct ContactDataRollingVisitor
 void exposeContactRolling() {
   CROCODDYL_CONTACT_MODEL_ROLLING_PYTHON_BINDINGS(@SCALAR_TYPE@)
   CROCODDYL_CONTACT_DATA_ROLLING_PYTHON_BINDINGS(@SCALAR_TYPE@)
+  using Implicit = ImplicitConstraintModelRollingTpl<@SCALAR_TYPE@>;
+  bp::register_ptr_to_python<std::shared_ptr<Implicit>>();
+  bp::class_<Implicit, bp::bases<Implicit::Base>>(
+      "ImplicitConstraintModelRolling",
+      "Copy a rolling contact into the implicit stack. Set lateral_free first.",
+      bp::init<const Model&>(bp::args("self", "contact")))
+      .def(CastVisitor<Implicit>());
 }
 
 }  // namespace python

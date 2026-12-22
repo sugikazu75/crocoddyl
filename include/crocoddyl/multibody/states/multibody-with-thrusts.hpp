@@ -10,6 +10,7 @@
 #define CROCODDYL_MULTIBODY_STATES_MULTIBODY_WITH_THRUSTS_HPP_
 
 #include "crocoddyl/core/state-base.hpp"
+#include "crocoddyl/core/states/rate-augmented.hpp"
 #include "crocoddyl/multibody/states/multibody.hpp"
 
 namespace crocoddyl {
@@ -31,7 +32,8 @@ namespace crocoddyl {
  * \sa `StateAbstractTpl`, `StateMultibodyTpl`
  */
 template <typename _Scalar>
-class StateMultibodyWithThrustsTpl : public StateAbstractTpl<_Scalar> {
+class StateMultibodyWithThrustsTpl : public StateAbstractTpl<_Scalar>,
+                                     public StateRateAugmented {
  public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
   CROCODDYL_DERIVED_CAST(StateBase, StateMultibodyWithThrustsTpl)

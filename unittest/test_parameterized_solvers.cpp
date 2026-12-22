@@ -556,6 +556,19 @@ void test_fddp_rejected_parameter_restoration() {
                     static_cast<double>(tol));
   BOOST_CHECK_SMALL(static_cast<double>(solver.get_hfeas()),
                     static_cast<double>(tol));
+
+#ifdef CROCODDYL_WITH_DENSE_ODYN
+  // Exercise the actual dense subproblem. The unconstrained fallback in
+  // paramsPass does not enforce the active interval on the phase parameter.
+  Solver bounded(problem, crocoddyl::FeasShoot, crocoddyl::LuNull,
+                 crocoddyl::AStateQP);
+  bounded.solve(xs, fixture.us, std::vector<VectorXs>(1, accepted), 0, true);
+  bounded.computeDirection(true);
+  bounded.computeCandidate(Scalar(1.));
+  const Scalar qp_tol =
+      std::is_same<Scalar, float>::value ? Scalar(2e-4) : Scalar(1e-9);
+  BOOST_CHECK_LE(std::abs(bounded.get_ps_try()[0][0]), Scalar(0.1) + qp_tol);
+#endif
 }
 
 template <typename Scalar>

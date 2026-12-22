@@ -105,14 +105,22 @@ void ResidualModelContactLineWrenchConeTpl<Scalar>::updateJacobians(
     const std::shared_ptr<ResidualDataAbstract>& data) {
   Data* d = static_cast<Data*>(data.get());
 
-  // The contact force Jacobians are already 5-dimensional, so no selection
-  // matrix is needed here.
   const MatrixXs& df_dx = d->contact->df_dx;
   const MatrixXs& df_du = d->contact->df_du;
   const MatrixX5s& A = fref_.get_A();
   data->Rx.resize(A.rows(), df_dx.cols());
-  data->Rx.noalias() = A * df_dx;
-  data->Ru.noalias() = A * df_du;
+  if (df_dx.rows() == 4) {
+    // The implicit stack omits the released lateral row.
+    data->Rx.noalias() = A.col(0) * df_dx.row(0);
+    data->Rx.noalias() +=
+        A.template rightCols<3>() * df_dx.template bottomRows<3>();
+    data->Ru.noalias() = A.col(0) * df_du.row(0);
+    data->Ru.noalias() +=
+        A.template rightCols<3>() * df_du.template bottomRows<3>();
+  } else {
+    data->Rx.noalias() = A * df_dx;
+    data->Ru.noalias() = A * df_du;
+  }
   update_jacobians_ = false;
 }
 

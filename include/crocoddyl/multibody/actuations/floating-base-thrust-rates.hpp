@@ -86,6 +86,9 @@ class ActuationModelFloatingBaseThrusterRatesTpl
         state_(state),
         thrusters_(thrusters),
         n_thrusters_(thrusters.size()) {
+    if (state->get_nthrusters() != n_thrusters_) {
+      throw_pretty("Thrust state and actuator counts differ");
+    }
     // Update the joint actuation part
     const std::size_t root_id =
         state->get_pinocchio()->getJointId("root_joint");
