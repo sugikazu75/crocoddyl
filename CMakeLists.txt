@@ -226,7 +226,8 @@ if(BUILD_WITH_CODEGEN_SUPPORT)
         "${PACKAGE_EXTRA_MACROS}\nADD_DEFINITIONS(-DPINOCCHIO_CPPAD_REQUIRES_MATRIX_BASE_PLUGIN)"
     )
   endif()
-  list(APPEND SCALAR_TYPES CppAD::AD<CppAD::cg::CG<double>>)
+  list(APPEND SCALAR_TYPES CppAD::AD<CppAD::cg::CG<double>>
+       CppAD::AD<CppAD::cg::CG<float>>)
 endif()
 
 # Add OpenMP
@@ -398,6 +399,9 @@ endif()
 # Build the Python interface
 if(BUILD_PYTHON_INTERFACE)
   # Include and add the bindings directory
+  include("${JRL_CMAKE_MODULES}/python.cmake")
+  set(PYTHON_COMPONENTS Interpreter Development.Module NumPy)
+  findpython(REQUIRED)
   include_directories(bindings)
   add_subdirectory(bindings)
 endif()

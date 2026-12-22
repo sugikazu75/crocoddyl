@@ -32,6 +32,9 @@ SolverHpipmSQPTpl<Scalar>::SolverHpipmSQPTpl(
       upsilon_(Scalar(0.)),
       upsilon_decfactor_(Scalar(0.5)),
       zero_upsilon_(false) {
+  if (problem->get_n_phases() != 0) {
+    throw_pretty("SolverHpipmSQP requires a fixed-parameter shooting problem");
+  }
   allocateData();
 }
 
@@ -363,8 +366,13 @@ template <typename NewScalar>
 SolverHpipmSQPTpl<NewScalar> SolverHpipmSQPTpl<Scalar>::cast() const {
   typedef SolverHpipmSQPTpl<NewScalar> ReturnType;
   typedef ShootingProblemTpl<NewScalar> ProblemType;
+  const auto problem =
+      std::dynamic_pointer_cast<ShootingProblemTpl<Scalar>>(problem_);
+  if (!problem) {
+    throw_pretty("SolverHpipmSQP requires a shooting problem");
+  }
   ReturnType ret(
-      std::make_shared<ProblemType>(problem_->template cast<NewScalar>()));
+      std::make_shared<ProblemType>(problem->template cast<NewScalar>()));
   ret.setCallbacks(vector_cast<NewScalar>(callbacks_));
   ret.set_th_acceptstep(scalar_cast<NewScalar>(th_acceptstep_));
   ret.set_th_gaptol(scalar_cast<NewScalar>(th_gaptol_));

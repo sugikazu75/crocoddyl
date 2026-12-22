@@ -18,9 +18,13 @@ void exposeCore() {
   exposeControlParametrizationAbstract();
   exposeActuationAbstract();
   exposeActionAbstract();
+  exposeObserverAbstract();
+  exposeDynamicsAbstract();
 #ifdef CROCODDYL_WITH_CODEGEN
   exposeActionCodeGen();
+  exposeObserverCodeGen();
 #endif
+  exposeIntegratorTime();
   exposeIntegratedActionAbstract();
   exposeDifferentialActionAbstract();
   exposeResidualAbstract();
@@ -33,10 +37,15 @@ void exposeCore() {
   exposeSquashingAbstract();
   exposeSquashingSmoothSat();
   exposeActuationSquashing();
+  exposeParamsAbstract();
+  exposeParamsData();
+  exposeParameterManager();
+  exposeIntegratorTimeoptParams();
   exposeDataCollectorActuation();
   exposeDataCollectorJoint();
   exposeIntegratedActionEuler();
   exposeIntegratedActionRK();
+  exposeDiscretizedAction();
   exposeCostAbstract();
   exposeResidualControl();
   exposeResidualSelect();
@@ -44,16 +53,28 @@ void exposeCore() {
   exposeResidualJointAcceleration();
   exposeResidualTaskFirstOrder();
   exposeResidualTaskSecondOrder();
+  exposeResidualParameters();
   exposeCostSum();
   exposeCostResidual();
   exposeConstraintAbstract();
   exposeConstraintManager();
+  exposeParameterPhase();
   exposeConstraintResidual();
+  exposeIntegratedObserverAbstract();
+  exposeIntegratedObserverEuler();
+  exposeIntegratedObserverRK();
+  exposeDiscretizedObserver();
+  exposeResidualNumDiff();
+  exposeActuationNumDiff();
   exposeActionNumDiff();
+  exposeDynamicsNumDiff();
+  exposeObserverNumDiff();
   exposeDifferentialActionNumDiff();
   exposeActivationNumDiff();
   exposeStateNumDiff();
+  exposeProblemAbstract();
   exposeShootingProblem();
+  exposeObservationProblem();
   exposeSolverAbstract();
   exposeStateEuclidean();
   exposeControlParametrizationPolyZero();
