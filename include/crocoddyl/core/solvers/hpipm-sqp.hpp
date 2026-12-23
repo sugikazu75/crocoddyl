@@ -50,7 +50,7 @@ class SolverHpipmSQPTpl : public SolverAbstractTpl<_Scalar> {
   using SolverAbstract::computeEqualityFeasibility;
   using SolverAbstract::computeFeasibility;
   using SolverAbstract::computeInequalityFeasibility;
-  using SolverAbstract::resizeData;
+  void resizeData() override;
 
   explicit SolverHpipmSQPTpl(std::shared_ptr<ShootingProblem> problem);
   virtual ~SolverHpipmSQPTpl() = default;

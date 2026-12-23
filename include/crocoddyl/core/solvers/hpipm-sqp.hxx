@@ -454,6 +454,9 @@ void SolverHpipmSQPTpl<Scalar>::allocateData() {
       qp.lbu = Eigen::VectorXd::Constant(nbu, -1e30);
       qp.ubu = Eigen::VectorXd::Constant(nbu, 1e30);
     } else {
+      qp.idxbu.clear();
+      qp.lbu.resize(0);
+      qp.ubu.resize(0);
       // nu = 0: sets nu[t] = 0 via r.size() = 0
       qp.R = Eigen::MatrixXd::Zero(0, 0);
       qp.S = Eigen::MatrixXd::Zero(0, ndx);
@@ -502,8 +505,19 @@ void SolverHpipmSQPTpl<Scalar>::allocateData() {
 
   Lxx_dx_.back() = VectorXs::Zero(ndx);
 
-  hpipm_solver_ =
-      std::make_unique<hpipm::OcpQpIpmSolver>(ocp_qp_, hpipm_settings_);
+  // hpipm-cpp resizes its workspace from ocp_qp_ on every solve.
+  if (!hpipm_solver_) {
+    hpipm_solver_ =
+        std::make_unique<hpipm::OcpQpIpmSolver>(ocp_qp_, hpipm_settings_);
+  }
+}
+
+template <typename Scalar>
+void SolverHpipmSQPTpl<Scalar>::resizeData() {
+  // resizeRunningData already includes the terminal node in the QP.
+  resizeRunningData();
+  nh_T_ = problem_->get_terminalModel()->get_nh_T();
+  ng_T_ = problem_->get_terminalModel()->get_ng_T();
 }
 
 template <typename Scalar>

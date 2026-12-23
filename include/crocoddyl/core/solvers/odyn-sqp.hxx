@@ -526,6 +526,14 @@ void SolverOdynSQPTpl<Scalar>::allocateData() {
 }
 
 template <typename Scalar>
+void SolverOdynSQPTpl<Scalar>::resizeData() {
+  // resizeRunningData already includes the terminal node in the QP.
+  resizeRunningData();
+  nh_T_ = problem_->get_terminalModel()->get_nh_T();
+  ng_T_ = problem_->get_terminalModel()->get_ng_T();
+}
+
+template <typename Scalar>
 void SolverOdynSQPTpl<Scalar>::resizeRunningData() {
   START_PROFILER("SolverOdynSQP::resizeRunningData");
   SolverAbstract::resizeRunningData();
@@ -562,9 +570,8 @@ void SolverOdynSQPTpl<Scalar>::resizeTerminalData() {
   START_PROFILER("SolverOdynSQP::resizeTerminalData");
   const std::shared_ptr<ActionModelAbstract>& model_T =
       problem_->get_terminalModel();
-  m_ += model_T->get_nh_T() - nh_T_;
-  p_ += model_T->get_ng_T() - ng_T_;
-  p_ *= 2;
+  m_ = m_ - nh_T_ + model_T->get_nh_T();
+  p_ = p_ - 2 * ng_T_ + 2 * model_T->get_ng_T();
   // Store the QP sparse matrices and vectors
   qp_model_.conservativeResize(n_, m_, p_);
   STOP_PROFILER("SolverOdynSQP::resizeTerminalData");
