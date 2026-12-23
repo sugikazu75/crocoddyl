@@ -10,6 +10,24 @@ from factory import SolverFDDP
 import crocoddyl
 
 
+class WindowResizeTest(unittest.TestCase):
+    @unittest.skipUnless(hasattr(crocoddyl, "SolverOdynSQP"), "requires ODYN")
+    def test_qp_dimensions_after_rotation(self):
+        small = crocoddyl.ActionModelLQR(4, 1, True)
+        large = crocoddyl.ActionModelLQR.Random(4, 2, 2, 1)
+        problem = crocoddyl.ShootingProblem(np.zeros(4), [small, large], small)
+        solver = crocoddyl.SolverOdynSQP(problem)
+        for running, terminal in [(large, large), (small, small), (large, small)]:
+            problem.circularAppend(running)
+            problem.updateModel(problem.T, terminal)
+            solver.solve([], [], 0)
+            fresh = crocoddyl.SolverOdynSQP(problem)
+            self.assertEqual(
+                (solver.n, solver.m, solver.p), (fresh.n, fresh.m, fresh.p)
+            )
+            self.assertEqual(len(solver.us[-1]), running.nu)
+
+
 class SolverAbstractTestCase(unittest.TestCase):
     MODEL = None
     SOLVER = None
@@ -287,6 +305,7 @@ class TalosArmSingleShootFDDPTest(SolverAbstractTestCase):
 if __name__ == "__main__":
     # test to be run
     test_classes_to_run = [
+        WindowResizeTest,
         UnicycleFeasDriveFDDPTest,
         UnicycleMultiShootFDDPTest,
         UnicycleHybridShootFDDPTest,
