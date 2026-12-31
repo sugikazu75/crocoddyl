@@ -226,7 +226,24 @@ template <typename Scalar>
 void SolverHpipmSQPTpl<Scalar>::computeQuadraticModel() {
   START_PROFILER("SolverHpipmSQP::computeQuadraticModel");
   const std::size_t T = problem_->get_T();
-  const Scalar inf = std::numeric_limits<Scalar>::infinity();
+  // A disabled side still participates in HPIPM arithmetic. Supply a finite
+  // placeholder and reset both masks on every assembly (workspace reuse).
+  const auto mask_bounds = [](Eigen::VectorXd& lower, Eigen::VectorXd& upper,
+                              Eigen::VectorXd& lower_mask,
+                              Eigen::VectorXd& upper_mask) {
+    lower_mask.setOnes(lower.size());
+    upper_mask.setOnes(upper.size());
+    for (Eigen::Index j = 0; j < lower.size(); ++j) {
+      if (lower[j] == -std::numeric_limits<double>::infinity()) {
+        lower_mask[j] = 0.;
+        lower[j] = 0.;
+      }
+      if (upper[j] == std::numeric_limits<double>::infinity()) {
+        upper_mask[j] = 0.;
+        upper[j] = 0.;
+      }
+    }
+  };
   const double reg = static_cast<double>(preg_);
 
   const std::vector<std::shared_ptr<ActionModelAbstract>>& models =
@@ -270,12 +287,11 @@ void SolverHpipmSQPTpl<Scalar>::computeQuadraticModel() {
       const VectorXs& u_ub = model->get_u_ub();
       for (std::size_t k = 0; k < qp.idxbu.size(); ++k) {
         const std::size_t i = static_cast<std::size_t>(qp.idxbu[k]);
-        qp.lbu[k] =
-            (u_lb[i] > -inf) ? static_cast<double>(u_lb[i] - us_[t][i]) : -1e30;
-        qp.ubu[k] =
-            (u_ub[i] < inf) ? static_cast<double>(u_ub[i] - us_[t][i]) : 1e30;
+        qp.lbu[k] = static_cast<double>(u_lb[i] - us_[t][i]);
+        qp.ubu[k] = static_cast<double>(u_ub[i] - us_[t][i]);
       }
     }
+    mask_bounds(qp.lbu, qp.ubu, qp.lbu_mask, qp.ubu_mask);
 
     // General constraints: path equalities (nh) + inequalities (ng)
     const std::size_t ng_total = nh + ng;
@@ -297,6 +313,7 @@ void SolverHpipmSQPTpl<Scalar>::computeQuadraticModel() {
             (model->get_g_ub() - data->g).template cast<double>();
       }
     }
+    mask_bounds(qp.lg, qp.ug, qp.lg_mask, qp.ug_mask);
   }
 
   // Terminal stage
@@ -331,6 +348,7 @@ void SolverHpipmSQPTpl<Scalar>::computeQuadraticModel() {
           (model_T->get_g_ub() - data_T->g).template cast<double>();
     }
   }
+  mask_bounds(qp_T.lg, qp_T.ug, qp_T.lg_mask, qp_T.ug_mask);
   STOP_PROFILER("SolverHpipmSQP::computeQuadraticModel");
 }
 
@@ -443,8 +461,8 @@ void SolverHpipmSQPTpl<Scalar>::allocateData() {
         }
       }
       const std::size_t nbu = qp.idxbu.size();
-      qp.lbu = Eigen::VectorXd::Constant(nbu, -1e30);
-      qp.ubu = Eigen::VectorXd::Constant(nbu, 1e30);
+      qp.lbu.resize(nbu);
+      qp.ubu.resize(nbu);
     } else {
       // nu = 0: sets nu[t] = 0 via r.size() = 0
       qp.R = Eigen::MatrixXd::Zero(0, 0);
