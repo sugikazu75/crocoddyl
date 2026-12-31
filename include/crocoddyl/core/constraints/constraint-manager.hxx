@@ -6,6 +6,8 @@
 // All rights reserved.
 ///////////////////////////////////////////////////////////////////////////////
 
+#include "crocoddyl/core/states/rate-augmented.hpp"
+
 namespace crocoddyl {
 
 template <typename Scalar>
@@ -34,6 +36,14 @@ template <typename Scalar>
 void ConstraintModelManagerTpl<Scalar>::addConstraint(
     const std::string& name,
     std::shared_ptr<ConstraintModelAbstract> constraint, const bool active) {
+  // Robot-only terms can coexist with terms on the augmented state.
+  const auto& child = constraint->get_state();
+  if (child->get_nx() != state_->get_nx() &&
+      (!dynamic_cast<StateRateAugmented*>(state_.get()) ||
+       child->get_nx() != state_->get_nq() + state_->get_nv() ||
+       child->get_ndx() != 2 * state_->get_nv())) {
+    throw_pretty(name << " has an incompatible state");
+  }
   if (constraint->get_nu() != nu_) {
     throw_pretty(name << " constraint item doesn't have the same control "
                          "dimension (it should be " +
@@ -192,7 +202,8 @@ void ConstraintModelManagerTpl<Scalar>::calc(
           "it doesn't match the constraint name between model and data ("
               << it_m->first << " != " << it_d->first << ")");
 
-      m_i->constraint->calc(d_i, x, u);
+      m_i->constraint->calc(d_i, x.head(m_i->constraint->get_state()->get_nx()),
+                            u);
       const std::size_t ng = m_i->constraint->get_ng();
       const std::size_t nh = m_i->constraint->get_nh();
       data->g.segment(ng_i, ng) = d_i->g;
@@ -239,7 +250,8 @@ void ConstraintModelManagerTpl<Scalar>::calc(
           "it doesn't match the constraint name between model and data ("
               << it_m->first << " != " << it_d->first << ")");
 
-      m_i->constraint->calc(d_i, x);
+      m_i->constraint->calc(d_i,
+                            x.head(m_i->constraint->get_state()->get_nx()));
       const std::size_t ng = m_i->constraint->get_ng();
       const std::size_t nh = m_i->constraint->get_nh();
       data->g.segment(ng_i, ng) = d_i->g;
@@ -249,6 +261,28 @@ void ConstraintModelManagerTpl<Scalar>::calc(
       ng_i += ng;
       nh_i += nh;
     }
+  }
+}
+
+template <typename Scalar>
+void ConstraintModelManagerTpl<Scalar>::checkJacobianWidth(
+    const std::shared_ptr<ConstraintDataManager>& data,
+    const std::shared_ptr<ConstraintDataAbstract>& data_i,
+    const std::string& name, const std::size_t ndx) const {
+  const Eigen::Index ndx_min = static_cast<Eigen::Index>(ndx);
+  if (data_i->Gx.rows() > 0 &&
+      (data_i->Gx.cols() < ndx_min || data_i->Gx.cols() > data->Gx.cols())) {
+    throw_pretty("Invalid argument: constraint "
+                 << name << " returned Gx with " << data_i->Gx.cols()
+                 << " columns; expected between " << ndx << " and "
+                 << data->Gx.cols());
+  }
+  if (data_i->Hx.rows() > 0 &&
+      (data_i->Hx.cols() < ndx_min || data_i->Hx.cols() > data->Hx.cols())) {
+    throw_pretty("Invalid argument: constraint "
+                 << name << " returned Hx with " << data_i->Hx.cols()
+                 << " columns; expected between " << ndx << " and "
+                 << data->Hx.cols());
   }
 }
 
@@ -286,7 +320,8 @@ void ConstraintModelManagerTpl<Scalar>::calcDiff(
                 "the dimension of data.Hp doesn't correspond with nh=" << nh_);
   assert_pretty(static_cast<std::size_t>(data->Hp.cols()) == np_,
                 "the dimension of data.Hp doesn't correspond with np=" << np_);
-  const std::size_t ndx = state_->get_ndx();
+  data->Gx.setZero();
+  data->Hx.setZero();
   std::size_t ng_i = 0;
   std::size_t nh_i = 0;
   data->Gp.setZero();
@@ -305,12 +340,16 @@ void ConstraintModelManagerTpl<Scalar>::calcDiff(
           "it doesn't match the constraint name between model and data ("
               << it_m->first << " != " << it_d->first << ")");
 
-      m_i->constraint->calcDiff(d_i, x, u);
+      m_i->constraint->calcDiff(
+          d_i, x.head(m_i->constraint->get_state()->get_nx()), u);
       const std::size_t ng = m_i->constraint->get_ng();
       const std::size_t nh = m_i->constraint->get_nh();
-      data->Gx.block(ng_i, 0, ng, ndx) = d_i->Gx;
+      // Jacobians may span an augmented (e.g. thrust) state wider than ndx
+      checkJacobianWidth(data, d_i, it_m->first,
+                         m_i->constraint->get_state()->get_ndx());
+      data->Gx.block(ng_i, 0, ng, d_i->Gx.cols()) = d_i->Gx;
       data->Gu.block(ng_i, 0, ng, nu_) = d_i->Gu;
-      data->Hx.block(nh_i, 0, nh, ndx) = d_i->Hx;
+      data->Hx.block(nh_i, 0, nh, d_i->Hx.cols()) = d_i->Hx;
       data->Hu.block(nh_i, 0, nh, nu_) = d_i->Hu;
       if (m_i->constraint->get_np() != 0) {
         data->Gp.block(ng_i, 0, ng, np_) = d_i->Gp;
@@ -352,7 +391,8 @@ void ConstraintModelManagerTpl<Scalar>::calcDiff(
       "the dimension of data.Hp doesn't correspond with nh=" << nh_T_);
   assert_pretty(static_cast<std::size_t>(data->Hp.cols()) == np_,
                 "the dimension of data.Hp doesn't correspond with np=" << np_);
-  const std::size_t ndx = state_->get_ndx();
+  data->Gx.setZero();
+  data->Hx.setZero();
   std::size_t ng_i = 0;
   std::size_t nh_i = 0;
   data->Gp.setZero();
@@ -371,11 +411,14 @@ void ConstraintModelManagerTpl<Scalar>::calcDiff(
           "it doesn't match the constraint name between model and data ("
               << it_m->first << " != " << it_d->first << ")");
 
-      m_i->constraint->calcDiff(d_i, x);
+      m_i->constraint->calcDiff(d_i,
+                                x.head(m_i->constraint->get_state()->get_nx()));
       const std::size_t ng = m_i->constraint->get_ng();
       const std::size_t nh = m_i->constraint->get_nh();
-      data->Gx.block(ng_i, 0, ng, ndx) = d_i->Gx;
-      data->Hx.block(nh_i, 0, nh, ndx) = d_i->Hx;
+      checkJacobianWidth(data, d_i, it_m->first,
+                         m_i->constraint->get_state()->get_ndx());
+      data->Gx.block(ng_i, 0, ng, d_i->Gx.cols()) = d_i->Gx;
+      data->Hx.block(nh_i, 0, nh, d_i->Hx.cols()) = d_i->Hx;
       if (m_i->constraint->get_np() != 0) {
         data->Gp.block(ng_i, 0, ng, np_) = d_i->Gp;
         data->Hp.block(nh_i, 0, nh, np_) = d_i->Hp;

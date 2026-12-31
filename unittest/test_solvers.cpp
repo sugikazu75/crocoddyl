@@ -26,6 +26,9 @@
 #ifdef CROCODDYL_WITH_IPOPT
 #include "crocoddyl/core/solvers/ipopt.hpp"
 #endif
+#ifdef CROCODDYL_WITH_HPIPM
+#include "crocoddyl/core/solvers/hpipm-sqp.hpp"
+#endif
 #include "crocoddyl/core/utils/callbacks.hpp"
 #include "factory/solver.hpp"
 #include "unittest_common.hpp"
@@ -469,7 +472,7 @@ class SolverFDDPArrivalStateProbe : public crocoddyl::SolverFDDP {
     steplength_ = 1.;
   }
 
-#ifdef CROCODDYL_WITH_ODYN
+#ifdef CROCODDYL_WITH_DENSE_ODYN
   void run_astate_qp_semidefinite_initial_value_case() {
     BOOST_REQUIRE_EQUAL(n_phases_, 1);
     BOOST_REQUIRE_EQUAL(ps_.size(), 1);
@@ -842,7 +845,7 @@ void test_fddp_parametrized_arrival_state_no_malloc() {
   BOOST_CHECK(solver.get_ps()[0].isApprox(p, 1e-12));
 }
 
-#ifdef CROCODDYL_WITH_ODYN
+#ifdef CROCODDYL_WITH_DENSE_ODYN
 void test_fddp_astate_qp_skips_initial_state_marginalization() {
   typedef crocoddyl::ActionModelLQR ActionModelLQR;
   typedef crocoddyl::LQRParams LQRParams;
@@ -1136,8 +1139,12 @@ void register_solvers_againt_lqr_actions_unit_tests(
   test_name << "test_" << solver_type << "_against_lqr_action_" << action_type;
   test_suite* ts = BOOST_TEST_SUITE(test_name.str());
   std::cout << "Running " << test_name.str() << std::endl;
-  ts->add(BOOST_TEST_CASE(boost::bind(&test_solver_compute_direction,
-                                      solver_type, action_type, T)));
+  // The search direction is checked against the Riccati recursion, which is
+  // only available in the solvers building a value function
+  if (SolverTypes::hasValueFunction(solver_type)) {
+    ts->add(BOOST_TEST_CASE(boost::bind(&test_solver_compute_direction,
+                                        solver_type, action_type, T)));
+  }
   ts->add(BOOST_TEST_CASE(
       boost::bind(&test_solver_gaps_evolution, solver_type, action_type, T)));
   ts->add(BOOST_TEST_CASE(boost::bind(&test_solver_expected_improvement,
@@ -1210,7 +1217,7 @@ void register_fddp_arrival_state_unit_tests() {
   ts->add(BOOST_TEST_CASE(
       &test_fddp_check_acceptance_preserves_legacy_no_improvement));
   ts->add(BOOST_TEST_CASE(&test_fddp_parametrized_arrival_state_no_malloc));
-#ifdef CROCODDYL_WITH_ODYN
+#ifdef CROCODDYL_WITH_DENSE_ODYN
   ts->add(BOOST_TEST_CASE(
       &test_fddp_astate_qp_skips_initial_state_marginalization));
 #endif
@@ -1226,7 +1233,59 @@ void register_intro_no_malloc_unit_tests() {
 
 //____________________________________________________________________________//
 
+#ifdef CROCODDYL_WITH_HPIPM
+void test_hpipm_one_sided_bounds() {
+  using Solver = crocoddyl::SolverHpipmSQPTpl<double>;
+  struct InspectSolver : Solver {
+    using Solver::ocp_qp_;
+    using Solver::Solver;
+  };
+  const double inf = std::numeric_limits<double>::infinity();
+  const Eigen::Matrix3d I = Eigen::Matrix3d::Identity();
+  const Eigen::Vector3d z = Eigen::Vector3d::Zero();
+  auto model = std::make_shared<crocoddyl::ActionModelLQR>(
+      I, I, I, I, Eigen::Matrix3d::Zero(), Eigen::MatrixXd::Zero(3, 6),
+      Eigen::MatrixXd::Zero(1, 6), z, z, z, z, Eigen::VectorXd::Zero(1));
+  model->set_g_lb(Eigen::Vector3d(-inf, -2., -3.));
+  model->set_g_ub(Eigen::Vector3d(1., inf, 3.));
+  model->set_u_lb(Eigen::Vector3d(-1., -inf, -3.));
+  model->set_u_ub(Eigen::Vector3d(inf, 2., 3.));
+  std::vector<std::shared_ptr<crocoddyl::ActionModelAbstract>> models(2, model);
+  auto problem = std::make_shared<crocoddyl::ShootingProblem>(
+      Eigen::Vector3d::Zero(), models, model);
+  InspectSolver solver(problem);
+  solver.setCandidate();
+  solver.calcDir();
+  solver.computeQuadraticModel();
+  for (const auto& qp : solver.ocp_qp_) {
+    BOOST_CHECK(qp.lg.allFinite() && qp.ug.allFinite());
+    BOOST_CHECK(qp.lg_mask.isApprox(Eigen::Vector4d(1., 0., 1., 1.)));
+    BOOST_CHECK(qp.ug_mask.isApprox(Eigen::Vector4d(1., 1., 0., 1.)));
+    BOOST_CHECK_EQUAL(qp.lg[2], -2.);
+    BOOST_CHECK_EQUAL(qp.ug[1], 1.);
+  }
+  const auto& first = solver.ocp_qp_.front();
+  BOOST_CHECK(first.lbu.allFinite() && first.ubu.allFinite());
+  BOOST_CHECK(first.lbu_mask.isApprox(Eigen::Vector3d(1., 0., 1.)));
+  BOOST_CHECK(first.ubu_mask.isApprox(Eigen::Vector3d(0., 1., 1.)));
+  // Reuse the workspace after making all bounds finite.
+  model->set_g_lb(Eigen::Vector3d::Constant(-4.));
+  model->set_g_ub(Eigen::Vector3d::Constant(4.));
+  model->set_u_lb(Eigen::Vector3d::Constant(-4.));
+  model->set_u_ub(Eigen::Vector3d::Constant(4.));
+  solver.computeQuadraticModel();
+  for (const auto& qp : solver.ocp_qp_) {
+    BOOST_CHECK(qp.lg_mask.isOnes() && qp.ug_mask.isOnes());
+  }
+  BOOST_CHECK(first.lbu_mask.isOnes() && first.ubu_mask.isOnes());
+}
+#endif
+
 bool init_function() {
+#ifdef CROCODDYL_WITH_HPIPM
+  framework::master_test_suite().add(
+      BOOST_TEST_CASE(&test_hpipm_one_sided_bounds));
+#endif
 #ifdef _OPENMP
   omp_set_dynamic(0);
   omp_set_num_threads(1);

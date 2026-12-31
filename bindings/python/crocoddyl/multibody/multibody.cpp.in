@@ -16,7 +16,9 @@ void exposeMultibody() {
   exposeFrictionCone();
   exposeWrenchCone();
   exposeCoPSupport();
+  exposeLineWrenchCone();
   exposeStateMultibody();
+  exposeStateMultibodyWithThrusts();
   exposeActuationFloatingBaseThruster();
   exposeJointDynamicsAbstract();
   exposeJointDynamicsIdentity();
@@ -30,6 +32,8 @@ void exposeMultibody() {
   exposeMultibodyInertialParams();
   exposeActuationFloatingBase();
   exposeActuationFull();
+  exposeActuationFloatingBaseDistributedThruster();
+  exposeActuationFloatingBaseThrusterRates();
   exposeForceAbstract();
   exposeContactAbstract();
   exposeImpulseAbstract();
@@ -51,6 +55,7 @@ void exposeMultibody() {
   exposeDifferentialActionFreeInvDynamics();
   exposeDifferentialActionContactFwdDynamics();
   exposeDifferentialActionContactInvDynamics();
+  exposeDifferentialActionContactFwdDynamicsWithThrusts();
   exposeActionImpulseFwdDynamics();
   exposeResidualState();
   exposeResidualCentroidalMomentum();
@@ -59,6 +64,7 @@ void exposeMultibody() {
   exposeResidualContactFrictionCone();
   exposeResidualContactCoPPosition();
   exposeResidualContactWrenchCone();
+  exposeResidualContactLineWrenchCone();
   exposeResidualContactControlGrav();
   exposeResidualControlGrav();
   exposeResidualFramePlacement();
@@ -90,6 +96,7 @@ void exposeMultibody() {
   exposeContact2D();
   exposeContact3D();
   exposeContact6D();
+  exposeContactRolling();
   exposeImpulse3D();
   exposeImpulse6D();
 }

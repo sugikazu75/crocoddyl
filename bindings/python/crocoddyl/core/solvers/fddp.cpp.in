@@ -632,7 +632,9 @@ void exposeSolverFDDP() {
       .value("AStateLuNull", AStateLuNull)
       .value("AStateQrNull", AStateQrNull)
       .value("AStateSchur", AStateSchur)
+#ifdef CROCODDYL_WITH_DENSE_ODYN
       .value("AStateQP", AStateQP)
+#endif
       .value("AStateNone", AStateNone)
       .export_values();
 #endif

@@ -100,6 +100,10 @@ void ResidualModelStateTpl<Scalar>::calcCostDiff(
     const std::shared_ptr<CostDataAbstract>& cdata,
     const std::shared_ptr<ResidualDataAbstract>& rdata,
     const std::shared_ptr<ActivationDataAbstract>& adata, const bool) {
+  if (state_->get_ndx() > 2 * state_->get_nv()) {
+    Base::calcCostDiff(cdata, rdata, adata, false);
+    return;
+  }
   const std::size_t nv = state_->get_nv();
   if (pin_model_) {
     typedef Eigen::Block<MatrixXs> MatrixBlock;

@@ -48,6 +48,7 @@ void exposeCore() {
   exposeDiscretizedAction();
   exposeCostAbstract();
   exposeResidualControl();
+  exposeResidualSelect();
   exposeResidualJointEffort();
   exposeResidualJointAcceleration();
   exposeResidualTaskFirstOrder();
@@ -102,6 +103,9 @@ void exposeCore() {
   exposeSolverBoxDDP();
   exposeSolverBoxFDDP();
   exposeSolverIntro();
+#ifdef CROCODDYL_WITH_HPIPM
+  exposeSolverHpipmSQP();
+#endif
 #ifdef CROCODDYL_WITH_IPOPT
   exposeSolverIpopt();
 #endif

@@ -719,8 +719,9 @@ void test_errors_and_casts() {
       std::make_shared<Actuation>(state);
   const std::shared_ptr<Constraints> forward_constraints =
       std::make_shared<Constraints>(state, actuation->get_nu());
-  BOOST_CHECK_THROW(Forward(nullptr, actuation, forward_constraints),
-                    crocoddyl::Exception);
+  BOOST_CHECK_THROW(
+      Forward(std::shared_ptr<State>(), actuation, forward_constraints),
+      crocoddyl::Exception);
   BOOST_CHECK_THROW(Forward(state, nullptr, forward_constraints),
                     crocoddyl::Exception);
   BOOST_CHECK_THROW(Forward(state, actuation, nullptr), crocoddyl::Exception);

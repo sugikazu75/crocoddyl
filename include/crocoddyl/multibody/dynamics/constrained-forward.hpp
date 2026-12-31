@@ -71,6 +71,13 @@ class DynamicsModelConstrainedForwardTpl
       std::shared_ptr<ImplicitConstraintModelMultiple> implicit_constraints,
       const std::size_t np = 0,
       const DynamicsType dyn_type = DynamicsType::ContinuousControl);
+  /// Control mode with x = [q,v,f], u = [df,tau]. The implicit constraints
+  /// are defined on the underlying robot. Use IntegratedActionModelEuler.
+  DynamicsModelConstrainedForwardTpl(
+      std::shared_ptr<StateMultibodyWithThrustsTpl<Scalar>> state,
+      std::shared_ptr<ActuationModelAbstract> actuation,
+      std::shared_ptr<ImplicitConstraintModelMultiple> implicit_constraints,
+      const std::size_t np = 0);
   ~DynamicsModelConstrainedForwardTpl() override = default;
 
   using Base::calc;
@@ -274,6 +281,16 @@ struct DynamicsDataConstrainedForwardTpl
             Eigen::aligned_allocator<ParameterRegressorData>(), model,
             model->get_actuation()->get_nu(), &multibody)) {
     Base::shared = &multibody;
+    // Contact kinematics use [q,v], but forces and accelerations depend
+    // on the entire state. Allocate the additional columns once per data.
+    const std::size_t ndx = model->get_state()->get_ndx();
+    if (ndx != model->get_constraints()->get_state()->get_ndx()) {
+      multibody.constraints->ddv_dx.setZero(model->get_state()->get_nv(), ndx);
+      for (auto& item : multibody.constraints->constraints) {
+        auto& df = item.second->df_dx;
+        df.setZero(df.rows(), ndx);
+      }
+    }
     multibody.joint->dtau_du.diagonal().setOnes();
     pinocchio.lambda_c.resize(model->get_constraints()->get_nc_total());
     pinocchio.lambda_c.setZero();

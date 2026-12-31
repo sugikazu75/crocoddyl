@@ -6,6 +6,7 @@
 // All rights reserved.
 ///////////////////////////////////////////////////////////////////////////////
 
+#include "crocoddyl/multibody/actuations/floating-base-thrust-rates.hpp"
 #include "crocoddyl/multibody/dynamics/dissipative.hpp"
 #include "crocoddyl/multibody/dynamics/noise-projection.hpp"
 #include "crocoddyl/multibody/dynamics/parameter-cast.hpp"
@@ -17,7 +18,7 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::allocateNoiseProjectionData(
     DynamicsDataAbstract& data) const {
   data.projection =
       std::make_shared<internal::ContactNoiseProjectionDataTpl<Scalar>>(
-          static_cast<const StateMultibody&>(*state_), *implicit_constraints_,
+          *implicit_constraints_->get_state(), *implicit_constraints_,
           /*owns_inverse=*/false);
 }
 
@@ -113,6 +114,23 @@ DynamicsModelConstrainedForwardTpl<Scalar>::DynamicsModelConstrainedForwardTpl(
 }
 
 template <typename Scalar>
+DynamicsModelConstrainedForwardTpl<Scalar>::DynamicsModelConstrainedForwardTpl(
+    std::shared_ptr<StateMultibodyWithThrustsTpl<Scalar>> state,
+    std::shared_ptr<ActuationModelAbstract> actuation,
+    std::shared_ptr<ImplicitConstraintModelMultiple> implicit_constraints,
+    const std::size_t np)
+    : DynamicsModelConstrainedForwardTpl(state ? state->get_state() : nullptr,
+                                         actuation, implicit_constraints, np) {
+  const auto rates = std::dynamic_pointer_cast<
+      ActuationModelFloatingBaseThrusterRatesTpl<Scalar>>(actuation);
+  if (!rates || rates->get_nthrusters() != state->get_nthrusters() ||
+      rates->get_state()->get_ndx() != state->get_ndx()) {
+    throw_pretty("Expected a matching thrust-rate actuation");
+  }
+  state_ = state;
+}
+
+template <typename Scalar>
 void DynamicsModelConstrainedForwardTpl<Scalar>::calc(
     const std::shared_ptr<DynamicsDataAbstract>& data,
     const Eigen::Ref<const VectorXs>& x, const Eigen::Ref<const VectorXs>& u) {
@@ -133,7 +151,7 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::calc(
   const Eigen::VectorBlock<const Eigen::Ref<const VectorXs>, Eigen::Dynamic> q =
       x.head(state_->get_nq());
   const Eigen::VectorBlock<const Eigen::Ref<const VectorXs>, Eigen::Dynamic> v =
-      x.tail(state_->get_nv());
+      x.segment(state_->get_nq(), state_->get_nv());
   const bool compute_all_constraints =
       implicit_constraints_->getComputeAllConstraints();
   internal::ActiveConstraintModeGuardTpl<ImplicitConstraintModelMultiple>
@@ -149,7 +167,8 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::calc(
   } else {
     actuation_->calc(d->multibody.actuation, x, tau_meas_);
   }
-  implicit_constraints_->calc(d->multibody.constraints, x);
+  implicit_constraints_->calc(d->multibody.constraints,
+                              x.head(state_->get_nq() + state_->get_nv()));
   auto& pin_data = d->pinocchio;
   const auto J = d->multibody.constraints->Jc.topRows(nc);
   // Factor the same system as pinocchio::forwardDynamics. Evaluate the
@@ -190,7 +209,8 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::calc(
 
   constraint_mode.restore();
   if (compute_all_constraints) {
-    implicit_constraints_->calc(d->multibody.constraints, x);
+    implicit_constraints_->calc(d->multibody.constraints,
+                                x.head(state_->get_nq() + state_->get_nv()));
   }
 }
 
@@ -209,11 +229,12 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::calc(
   const Eigen::VectorBlock<const Eigen::Ref<const VectorXs>, Eigen::Dynamic> q =
       x.head(state_->get_nq());
   const Eigen::VectorBlock<const Eigen::Ref<const VectorXs>, Eigen::Dynamic> v =
-      x.tail(state_->get_nv());
+      x.segment(state_->get_nq(), state_->get_nv());
 
   pinocchio::computeAllTerms(*pinocchio_, d->pinocchio, q, v);
   pinocchio::computeCentroidalMomentum(*pinocchio_, d->pinocchio);
-  implicit_constraints_->calc(d->multibody.constraints, x);
+  implicit_constraints_->calc(d->multibody.constraints,
+                              x.head(state_->get_nq() + state_->get_nv()));
 }
 
 template <typename Scalar>
@@ -234,7 +255,8 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::calcDiff_xu(
   }
 
   Data* d = static_cast<Data*>(data.get());
-  implicit_constraints_->calcDiff(d->multibody.constraints, x);
+  implicit_constraints_->calcDiff(d->multibody.constraints,
+                                  x.head(state_->get_nq() + state_->get_nv()));
 }
 
 template <typename Scalar>
@@ -257,14 +279,15 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::calcDiff_xu(
   const Eigen::VectorBlock<const Eigen::Ref<const VectorXs>, Eigen::Dynamic> q =
       x.head(state_->get_nq());
   const Eigen::VectorBlock<const Eigen::Ref<const VectorXs>, Eigen::Dynamic> v =
-      x.tail(nv);
+      x.segment(state_->get_nq(), nv);
   const bool compute_all_constraints =
       implicit_constraints_->getComputeAllConstraints();
   Data* d = static_cast<Data*>(data.get());
   internal::ActiveConstraintModeGuardTpl<ImplicitConstraintModelMultiple>
       constraint_mode(implicit_constraints_);
   if (compute_all_constraints) {
-    implicit_constraints_->calc(d->multibody.constraints, x);
+    implicit_constraints_->calc(d->multibody.constraints,
+                                x.head(state_->get_nq() + state_->get_nv()));
   }
 
   pinocchio::computeRNEADerivatives(*pinocchio_, d->pinocchio, q, v, d->vdot,
@@ -278,7 +301,8 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::calcDiff_xu(
   }
   internal::updateDissipativePowerFromActuation(
       d->multibody.actuation, v, data->dissipative_P, &data->dP_dv);
-  implicit_constraints_->calcDiff(d->multibody.constraints, x);
+  implicit_constraints_->calcDiff(d->multibody.constraints,
+                                  x.head(state_->get_nq() + state_->get_nv()));
 
   const Eigen::Block<MatrixXs> a_partial_dtau = d->Kinv.topLeftCorner(nv, nv);
   const Eigen::Block<MatrixXs> a_partial_da = d->Kinv.topRightCorner(nv, nc);
@@ -286,9 +310,14 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::calcDiff_xu(
       d->Kinv.bottomLeftCorner(nc, nv);
   const Eigen::Block<MatrixXs> f_partial_da = d->Kinv.bottomRightCorner(nc, nc);
 
+  const std::size_t nf = state_->get_ndx() - 2 * nv;
+  if (nf) {
+    d->Fx.rightCols(nf).setZero();
+    d->df_dx.rightCols(nf).setZero();
+  }
   d->Fx.leftCols(nv).noalias() = -a_partial_dtau * d->pinocchio.dtau_dq;
-  d->Fx.rightCols(nv).noalias() = -a_partial_dtau * d->pinocchio.dtau_dv;
-  d->Fx.noalias() -=
+  d->Fx.middleCols(nv, nv).noalias() = -a_partial_dtau * d->pinocchio.dtau_dv;
+  d->Fx.leftCols(2 * nv).noalias() -=
       a_partial_da * d->multibody.constraints->da0_dx.topRows(nc);
   d->Fx.noalias() += a_partial_dtau * d->multibody.actuation->dtau_dx;
   if (dyn_type_ == DynamicsType::ContinuousControl) {
@@ -299,9 +328,9 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::calcDiff_xu(
 
   d->df_dx.topRows(nc).leftCols(nv).noalias() =
       f_partial_dtau * d->pinocchio.dtau_dq;
-  d->df_dx.topRows(nc).rightCols(nv).noalias() =
+  d->df_dx.topRows(nc).middleCols(nv, nv).noalias() =
       f_partial_dtau * d->pinocchio.dtau_dv;
-  d->df_dx.topRows(nc).noalias() +=
+  d->df_dx.topRows(nc).leftCols(2 * nv).noalias() +=
       f_partial_da * d->multibody.constraints->da0_dx.topRows(nc);
   d->df_dx.topRows(nc).noalias() -=
       f_partial_dtau * d->multibody.actuation->dtau_dx;
@@ -326,8 +355,10 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::calcDiff_xu(
 
   constraint_mode.restore();
   if (compute_all_constraints) {
-    implicit_constraints_->calc(d->multibody.constraints, x);
-    implicit_constraints_->calcDiff(d->multibody.constraints, x);
+    implicit_constraints_->calc(d->multibody.constraints,
+                                x.head(state_->get_nq() + state_->get_nv()));
+    implicit_constraints_->calcDiff(
+        d->multibody.constraints, x.head(state_->get_nq() + state_->get_nv()));
   }
 }
 
@@ -364,7 +395,7 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::calcDiff_p(
   }
 
   const Eigen::VectorBlock<const Eigen::Ref<const VectorXs>, Eigen::Dynamic> v =
-      x.tail(state_->get_nv());
+      x.segment(state_->get_nq(), state_->get_nv());
   internal::updateDissipativePowerParams(params_, dtau_dp, v, data->dP_dp);
   if (np_dynamics == 0) {
     return;
@@ -397,14 +428,18 @@ DynamicsModelConstrainedForwardTpl<Scalar>::cast() const {
   typedef DynamicsModelConstrainedForwardTpl<NewScalar> ReturnType;
   typedef StateMultibodyTpl<NewScalar> StateType;
   typedef ImplicitConstraintModelMultipleTpl<NewScalar> ConstraintType;
-  const std::shared_ptr<StateType> state =
-      std::static_pointer_cast<StateType>(state_->template cast<NewScalar>());
+  const auto cast_state = state_->template cast<NewScalar>();
+  const auto state = std::dynamic_pointer_cast<StateType>(cast_state);
+  const auto augmented =
+      std::dynamic_pointer_cast<StateMultibodyWithThrustsTpl<NewScalar>>(
+          cast_state);
   const std::shared_ptr<ActuationModelAbstractTpl<NewScalar>> actuation =
       actuation_->template cast<NewScalar>();
-  ReturnType ret(state, actuation,
-                 std::make_shared<ConstraintType>(
-                     implicit_constraints_->template cast<NewScalar>()),
-                 np_, dyn_type_);
+  const auto constraints = std::make_shared<ConstraintType>(
+      implicit_constraints_->template cast<NewScalar>());
+  ReturnType ret =
+      augmented ? ReturnType(augmented, actuation, constraints, np_)
+                : ReturnType(state, actuation, constraints, np_, dyn_type_);
   ret.u_lb_ = this->u_lb_.template cast<NewScalar>();
   ret.u_ub_ = this->u_ub_.template cast<NewScalar>();
   if (!without_armature_) {
@@ -414,8 +449,11 @@ DynamicsModelConstrainedForwardTpl<Scalar>::cast() const {
     ret.update_tau(tau_meas_.template cast<NewScalar>());
   }
   if (params_ != nullptr) {
-    ret.params_ = internal::castDynamicsParameters<Scalar, NewScalar>(
-        params_, state, actuation);
+    ret.params_ = augmented
+                      ? std::make_shared<ParameterManagerTpl<NewScalar>>(
+                            params_->template cast<NewScalar>())
+                      : internal::castDynamicsParameters<Scalar, NewScalar>(
+                            params_, state, actuation);
     ret.np_ = ret.params_->get_np();
     ret.p_lb_ = p_lb_.template cast<NewScalar>();
     ret.p_ub_ = p_ub_.template cast<NewScalar>();
@@ -456,23 +494,28 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::quasiStatic(
   internal::ActiveConstraintModeGuardTpl<ImplicitConstraintModelMultiple>
       constraint_mode(implicit_constraints_);
 
-  d->tmp_xstatic.head(nq) = q;
-  d->tmp_xstatic.tail(nv).setZero();
+  d->tmp_xstatic = x;
+  d->tmp_xstatic.segment(nq, nv).setZero();
   u.setZero();
 
   pinocchio::computeAllTerms(*pinocchio_, d->pinocchio, q,
-                             d->tmp_xstatic.tail(nv));
+                             d->tmp_xstatic.segment(nq, nv));
   pinocchio::computeJointJacobians(*pinocchio_, d->pinocchio, q);
-  pinocchio::rnea(*pinocchio_, d->pinocchio, q, d->tmp_xstatic.tail(nv),
-                  d->tmp_xstatic.tail(nv));
+  pinocchio::rnea(*pinocchio_, d->pinocchio, q, d->tmp_xstatic.segment(nq, nv),
+                  d->tmp_xstatic.segment(nq, nv));
   actuation_->calc(d->multibody.actuation, d->tmp_xstatic, u);
   actuation_->calcDiff(d->multibody.actuation, d->tmp_xstatic, u);
-  implicit_constraints_->calc(d->multibody.constraints, d->tmp_xstatic);
+  implicit_constraints_->calc(d->multibody.constraints,
+                              d->tmp_xstatic.head(nq + nv));
 
   d->tmp_Jstatic.leftCols(nu_) = d->multibody.actuation->dtau_du;
   if (nc != 0) {
     d->tmp_Jstatic.middleCols(nu_, nc) =
         d->multibody.constraints->Jc.topRows(nc).transpose();
+  }
+  // Gravity must be balanced after accounting for the stored thrust.
+  if (state_->get_ndx() > 2 * nv) {
+    d->pinocchio.tau -= d->multibody.actuation->tau;
   }
   const MatrixXs tmp_Jstatic = d->tmp_Jstatic.leftCols(nu_ + nc);
   u.noalias() = (pseudoInverse(tmp_Jstatic) * d->pinocchio.tau).head(nu_);
@@ -480,7 +523,8 @@ void DynamicsModelConstrainedForwardTpl<Scalar>::quasiStatic(
 
   constraint_mode.restore();
   if (compute_all_constraints) {
-    implicit_constraints_->calc(d->multibody.constraints, d->tmp_xstatic);
+    implicit_constraints_->calc(d->multibody.constraints,
+                                d->tmp_xstatic.head(nq + nv));
   }
 }
 

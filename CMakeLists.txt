@@ -100,6 +100,7 @@ option(BUILD_BENCHMARK "Build the benchmark" ON)
 option(BUILD_EXAMPLES "Build the examples" ON)
 option(BUILD_WITH_ODYN "Build the ODYN wrapper." ON)
 option(BUILD_WITH_IPOPT "Build the IPOPT wrapper." ON)
+option(BUILD_WITH_HPIPM "Build the HPIPM SQP wrapper." ON)
 option(GENERATE_PYTHON_STUBS
        "Generate the Python stubs associated to the Python library" OFF)
 option(INSTALL_DOCUMENTATION "Generate and install the documentation" OFF)
@@ -148,20 +149,31 @@ add_project_dependency(pinocchio 3.1.0 REQUIRED PKG_CONFIG_REQUIRES
 if(BUILD_EXAMPLES
    OR BUILD_TESTING
    OR BUILD_BENCHMARK)
-  find_package(example-robot-data 4.0.9 QUIET)
+  # The Python cost tests use G1, which is absent from the v4.4.0 tag.
+  set(ROBOT_DATA_MIN_VERSION 4.0.9)
+  if(BUILD_TESTING AND BUILD_PYTHON_INTERFACE)
+    set(ROBOT_DATA_MIN_VERSION 5.0.0)
+  endif()
+  find_package(example-robot-data ${ROBOT_DATA_MIN_VERSION} QUIET)
   if(NOT TARGET example-robot-data::example-robot-data)
-    message(STATUS "example-robot-data not found (>= 4.0.9). Let's fetch it.")
+    message(STATUS "example-robot-data not found (>= ${ROBOT_DATA_MIN_VERSION}). Let's fetch it.")
     include(FetchContent)
     FetchContent_Declare(
       "example-robot-data"
       GIT_REPOSITORY "https://github.com/gepetto/example-robot-data.git"
-      GIT_TAG v4.4.0)
+      # URDF mesh URLs resolve relative to a directory named example-robot-data.
+      SOURCE_DIR "${FETCHCONTENT_BASE_DIR}/example-robot-data"
+      GIT_TAG v5.0.0)
     FetchContent_MakeAvailable("example-robot-data")
   endif()
 endif()
 
 if(BUILD_WITH_ODYN)
   add_project_dependency(odyn 0.7.0 PKG_CONFIG_REQUIRES "odyn >= 0.7.0")
+endif()
+
+if(BUILD_WITH_HPIPM)
+  add_project_dependency(hpipm-cpp QUIET CONFIG)
 endif()
 
 if(BUILD_WITH_IPOPT)
@@ -243,6 +255,13 @@ if(BUILD_WITH_ODYN AND odyn_FOUND)
   set(PACKAGE_EXTRA_MACROS
       "${PACKAGE_EXTRA_MACROS}\nADD_DEFINITIONS(-DCROCODDYL_WITH_ODYN)")
   link_directories(${odyn_LIBRARY_DIRS})
+endif()
+
+# Add HPIPM (via hpipm-cpp)
+if(BUILD_WITH_HPIPM AND hpipm-cpp_FOUND)
+  add_definitions(-DCROCODDYL_WITH_HPIPM)
+  set(PACKAGE_EXTRA_MACROS
+      "${PACKAGE_EXTRA_MACROS}\nADD_DEFINITIONS(-DCROCODDYL_WITH_HPIPM)")
 endif()
 
 # Add Ipopt
@@ -356,6 +375,10 @@ if(UNIX AND NOT BUILD_STANDALONE_PYTHON_INTERFACE)
 
   if(BUILD_WITH_ODYN AND ODYN_FOUND)
     target_link_libraries(${PROJECT_NAME} odyn::odyn)
+  endif()
+
+  if(BUILD_WITH_HPIPM AND hpipm-cpp_FOUND)
+    target_link_libraries(${PROJECT_NAME} hpipm-cpp::hpipm-cpp)
   endif()
 
   if(BUILD_WITH_IPOPT AND IPOPT_FOUND)

@@ -59,7 +59,7 @@ class SolverOdynSQPTpl : public SolverAbstractTpl<_Scalar> {
   using SolverAbstract::computeEqualityFeasibility;
   using SolverAbstract::computeFeasibility;
   using SolverAbstract::computeInequalityFeasibility;
-  using SolverAbstract::resizeData;
+  void resizeData() override;
 
   /**
    * @brief Initialize the OdynSQP solver

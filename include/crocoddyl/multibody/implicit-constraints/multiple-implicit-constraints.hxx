@@ -389,7 +389,7 @@ void ImplicitConstraintModelMultipleTpl<Scalar>::updateAccelerationDiff(
     const std::shared_ptr<ImplicitConstraintDataMultiple>& data,
     const MatrixXs& ddv_dx) const {
   if (static_cast<std::size_t>(ddv_dx.rows()) != state_->get_nv() ||
-      static_cast<std::size_t>(ddv_dx.cols()) != state_->get_ndx()) {
+      ddv_dx.cols() != data->ddv_dx.cols()) {
     throw_pretty(
         "Invalid argument: " << "ddv_dx has wrong dimension (it should be " +
                                     std::to_string(state_->get_nv()) + "," +
@@ -403,7 +403,7 @@ void ImplicitConstraintModelMultipleTpl<Scalar>::updateForceDiff(
     const std::shared_ptr<ImplicitConstraintDataMultiple>& data,
     const Eigen::Ref<const MatrixXs>& df_dx,
     const Eigen::Ref<const MatrixXs>& df_du) const {
-  const std::size_t ndx = state_->get_ndx();
+  const std::size_t ndx = data->ddv_dx.cols();
   if (static_cast<std::size_t>(df_dx.rows()) !=
           (compute_all_constraints_ ? nc_total_ : nc_) ||
       static_cast<std::size_t>(df_dx.cols()) != ndx) {

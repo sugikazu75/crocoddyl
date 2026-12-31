@@ -11,6 +11,7 @@
 #include "crocoddyl/core/dynamics-base.hpp"
 #include "crocoddyl/core/integrator/euler.hpp"
 #include "crocoddyl/core/params/integrator-timeopt.hpp"
+#include "crocoddyl/core/states/rate-augmented.hpp"
 
 namespace crocoddyl {
 
@@ -28,7 +29,8 @@ IntegratorTimeoptParamsTpl<Scalar>::IntegratorTimeoptParamsTpl(
   if (!integrator_time_->get_timeopt()) {
     throw_pretty("Invalid argument: integrator_time.timeopt should be true");
   }
-  if (this->state_->get_ndx() != 2 * this->state_->get_nv()) {
+  if (this->state_->get_ndx() != 2 * this->state_->get_nv() &&
+      !dynamic_cast<StateRateAugmented*>(this->state_.get())) {
     throw_pretty(
         "Invalid argument: IntegratorTimeoptParams requires a second-order "
         "state with ndx = 2 * nv");
@@ -105,8 +107,14 @@ void IntegratorTimeoptParamsTpl<Scalar>::computeParamSensitivity(
   dx_dp.setZero();
   dx_dp.topRows(nv).col(0).noalias() =
       dt * x.segment(nq, nv) + Scalar(2.) * dt2 * action_data->dynamics->vdot;
-  dx_dp.bottomRows(nv).col(0).noalias() = dt * action_data->dynamics->vdot;
-  this->state_->JintegrateTransport(x, action_data->dx, dx_dp, first);
+  dx_dp.middleRows(nv, nv).col(0).noalias() = dt * action_data->dynamics->vdot;
+  const std::size_t nz = this->state_->get_ndx() - 2 * nv;
+  if (nz) {
+    // d(dt * zdot)/d(log(dt)) = dt * zdot.
+    dx_dp.bottomRows(nz).col(0) = action_data->dx.tail(nz);
+  }
+  this->state_->JintegrateTransport(x, action_data->dx, dx_dp,
+                                    nz ? second : first);
 }
 
 template <typename Scalar>

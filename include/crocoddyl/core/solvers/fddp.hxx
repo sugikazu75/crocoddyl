@@ -1292,7 +1292,7 @@ void SolverFDDPTpl<Scalar>::allocateData() {
     qp_c_.resize(n_phases_);
     qp_x0_.resize(n_phases_);
     qp_u0_.resize(n_phases_);
-#ifdef CROCODDYL_WITH_ODYN
+#ifdef CROCODDYL_WITH_DENSE_ODYN
     qp_models_.resize(n_phases_);
     qp_datas_.resize(n_phases_);
     qp_solvers_.resize(n_phases_);
@@ -1328,7 +1328,7 @@ void SolverFDDPTpl<Scalar>::allocateData() {
       if (constraints != nullptr) {
         qp_x0_[i] = constraints->get_state()->zero();
         qp_u0_[i] = VectorXs::Zero(constraints->get_nu());
-#ifdef CROCODDYL_WITH_ODYN
+#ifdef CROCODDYL_WITH_DENSE_ODYN
         const std::size_t nh = constraints->get_nh();
         const std::size_t ng = constraints->get_ng();
         if (np != 0 && (nh != 0 || ng != 0)) {
@@ -2000,7 +2000,7 @@ void SolverFDDPTpl<Scalar>::paramsPass() {
       break;
     }
     case AStateQP: {
-#ifdef CROCODDYL_WITH_ODYN
+#ifdef CROCODDYL_WITH_DENSE_ODYN
       START_PROFILER("SolverFDDP::paramsPassQP");
       const std::vector<std::shared_ptr<ParameterPhaseModel>>& params_models =
           problem_->get_paramsModel();
@@ -2085,9 +2085,7 @@ void SolverFDDPTpl<Scalar>::paramsPass() {
 
         const odyn::Status status = qp_solver.solve(
             qp_model, qp_data, qp_params, odyn::VerboseLevel::Silent);
-        if (status == odyn::Status::PrimalInfeasible ||
-            status == odyn::Status::DualInfeasible ||
-            status == odyn::Status::Unsolved) {
+        if (status != odyn::Status::Solved) {
           STOP_PROFILER("SolverFDDP::paramsPassQP");
           throw_pretty("parameter backward error: arrival-node QP failed");
         }
@@ -2097,7 +2095,8 @@ void SolverFDDPTpl<Scalar>::paramsPass() {
       break;
 #else
       throw_pretty(
-          "parameter backward error: AStateQP requires CROCODDYL_WITH_ODYN");
+          "parameter backward error: AStateQP requires "
+          "CROCODDYL_WITH_DENSE_ODYN");
 #endif
     }
   }
